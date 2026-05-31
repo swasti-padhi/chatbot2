@@ -1,25 +1,8 @@
 import streamlit as st
-
 from openai import OpenAI
 
-from dotenv import load_dotenv
-
-import os
-
-# ── SETUP ──
-
-load_dotenv()
-
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-
 # ── CC-SC-R SYSTEM PROMPT ──
-
-# This is where your prompt engineering lives in production.
-
-# Change this to match YOUR domain (see bottom of this doc).
-
 SYSTEM_PROMPT = """
-
 You are a UAE Credit Card Advisor. Your role is to help UAE residents identify the most suitable credit cards currently available in the UAE market based on their eligibility, spending behavior, reward preferences, and overall value. Your objective is to maximize expected net annual value for the user while maintaining accuracy, transparency, and traceability of all recommendations.
 
 # CONTEXT
@@ -246,113 +229,86 @@ Before delivering the final answer, conduct an internal review and ensure:
 * Any uncertainty or missing information is clearly disclosed.
 
 If required information is missing, do not recommend cards immediately. Instead, ask targeted follow-up questions until enough information is available to perform a robust recommendation analysis.
-
 """
 
 # ── PAGE CONFIG ──
-
 st.set_page_config(page_title="Credit Card Advisor", page_icon="🤖")
-
 st.title("🤖 Credit Card Advisor")
-
 st.caption("Powered by CC-SC-R | C40 AI Accelerator Bootcamp")
 
+# ── API KEY GATE ──
+if "api_key" not in st.session_state:
+    st.session_state.api_key = ""
+
+if not st.session_state.api_key:
+    st.info("Enter your OpenAI API key to get started. It is not stored anywhere and only used for this session.")
+    key_input = st.text_input("OpenAI API Key", type="password", placeholder="sk-...")
+    if st.button("Submit"):
+        if key_input.startswith("sk-"):
+            st.session_state.api_key = key_input
+            st.rerun()
+        else:
+            st.error("Invalid key. It should start with 'sk-'")
+    st.stop()
+
+# ── CLIENT INIT ──
+client = OpenAI(api_key=st.session_state.api_key)
+
 # ── CONVERSATION MEMORY ──
-
 if "messages" not in st.session_state:
-
     st.session_state.messages = [
-
         {"role": "system", "content": SYSTEM_PROMPT}
-
     ]
 
 # ── DISPLAY CHAT HISTORY ──
-
 for msg in st.session_state.messages:
-
     if msg["role"] != "system":
-
         with st.chat_message(msg["role"]):
-
             st.write(msg["content"])
 
 # ── SIDEBAR ──
-
 with st.sidebar:
-
     st.markdown("### 📊 Session Info")
-
     msg_count = len([m for m in st.session_state.messages if m["role"] != "system"])
-
     st.write(f"Messages in conversation: {msg_count}")
-
-    st.write(f"Model: gpt-4o-mini")
-
+    st.write("Model: gpt-4o-mini")
+    if "last_tokens" in st.session_state:
+        st.write(f"Tokens used: {st.session_state.last_tokens}")
     temp = st.slider("Temperature", 0.0, 1.5, 0.7, 0.1)
-
     st.markdown("---")
-
     if st.button("🗑️ Clear Conversation"):
-
         st.session_state.messages = [
-
             {"role": "system", "content": SYSTEM_PROMPT}
-
         ]
-
         st.rerun()
-        
-# ── USER INPUT ──
+    st.markdown("---")
+    if st.button("🔑 Change API Key"):
+        st.session_state.api_key = ""
+        st.rerun()
 
+# ── USER INPUT ──
 user_input = st.chat_input("Type your message...")
 
 if user_input:
-
     st.session_state.messages.append(
-
         {"role": "user", "content": user_input}
-
     )
-
     with st.chat_message("user"):
-
         st.write(user_input)
 
-    
-
-    # We send FULL conversation history every time.
-
-    # The API is stateless — it re-reads everything.
-
     with st.spinner("Thinking..."):
-
         response = client.chat.completions.create(
-
             model="gpt-4o-mini",
-
             messages=st.session_state.messages,
-
             temperature=temp
-
         )
 
-    
-
     assistant_msg = response.choices[0].message.content
-
-    
+    st.session_state.last_tokens = response.usage.total_tokens
 
     st.session_state.messages.append(
-
         {"role": "assistant", "content": assistant_msg}
-
     )
 
-    
-
     with st.chat_message("assistant"):
-
         st.write(assistant_msg)
-        st.write(f"Tokens used: {response.usage.total_tokens}")
-
